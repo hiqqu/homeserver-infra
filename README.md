@@ -20,7 +20,7 @@ Dieses Repository bildet die vollständige Konfiguration und Dokumentation meine
   * **Public Ingress (Öffentlich):** Externe Webdienste werden über ausgehende **Cloudflare Tunnels (`cloudflared`)** bereitgestellt. Die private Telekom-Dual-Stack-IP (IPv4 und IPv6-Präfix) bleibt im weltweiten DNS unsichtbar und ist gegen DDoS geschützt. An der heimischen FRITZ!Box existieren **0 offene Portweiterleitungen**.
 * **Kompensation fehlender Router-VLANs auf Hypervisor-Ebene:**
   * Da Standard-Consumer-Router (FRITZ!Box) keine echten 802.1Q-VLANs im LAN unterstützen, kapselt eine dedizierte **Debian-12-DMZ-VM** alle öffentlichen Dienste.
-  * Eine strikte **Proxmox Dual-Stack-Firewall** auf der virtuellen Netzwerkschnittstelle unterbindet jegliches *Lateral Movement* in das private Heimnetzwerk sowohl für IPv4 (`192.168.178.0/24`) als auch für IPv6 (Telekom-Präfix & Link-Local `fe80::/10`).
+  * Eine strikte **Proxmox Dual-Stack-Firewall** auf der virtuellen Netzwerkschnittstelle unterbindet jegliches *Lateral Movement* in das private Heimnetzwerk sowohl für IPv4 (lokales LAN-Subnetz) als auch für IPv6 (Heimnetz-Präfix & Link-Local `fe80::/10`).
 * **Deklaratives GitOps & Secret-Hygiene:**
   * Keine GUI-Proxy-Klickwerkzeuge (wie Nginx Proxy Manager). Routing-Regeln werden als versionskontrolliertes `Caddyfile` gepflegt.
   * Alle Konfigurations-Secrets (API-Tokens, Passwörter) werden mit **Mozilla SOPS** und **age (X25519 / AES-256-GCM)** verschlüsselt direkt im Git-Repository versioniert.
@@ -49,20 +49,20 @@ flowchart TD
         fb_wg[FRITZ!Box<br>WireGuard VPN]
     end
 
-    subgraph Hypervisor [Proxmox VE Host - 192.168.178.222]
+    subgraph Hypervisor [Proxmox VE Host - Hypervisor]
         pve_gui[Proxmox Web-UI<br>Port 8006 & SSH]
         pve_fw[Proxmox Firewall<br>Drop: LAN-Subnetz<br>Allow: WAN Gateway]
         backup[VZDump Snapshots<br>2 TB HDD - täglich]
     end
 
-    subgraph DMZ [Isolierte DMZ-VM - 192.168.178.68]
+    subgraph DMZ [Isolierte DMZ-VM - Segmentiert]
         c_tunnel[cloudflared Daemon<br>Ausgehender Tunnel]
         caddy[Caddy Reverse Proxy<br>Security-Header]
         apps[Docker Web Services<br>read-only, unprivileged]
     end
 
     subgraph LAN [Privates Heimnetz]
-        lan_clients[Heimnetz-Clients<br>192.168.178.0/24]
+        lan_clients[Heimnetz-Clients<br>Privates LAN]
     end
 
     %% Verbindungen & Datenflüsse
@@ -110,7 +110,7 @@ flowchart TD
 
 ### 4.2 Proxmox Dual-Stack-Firewall (Anti-Lateral-Movement)
 Da am Internetanschluss echter Telekom-Dual-Stack (IPv4 & dynamisches IPv6-/56-Präfix) anliegt, muss eine DMZ zwingend protokollübergreifend isoliert werden:
-- **IPv4 Sperre:** Ausgehende Pakete in das Subnetz `192.168.178.0/24` werden verworfen (`DROP`), mit Ausnahme von DNS- und Gateway-Traffic zur FRITZ!Box.
+- **IPv4 Sperre:** Ausgehende Pakete in das private LAN-Subnetz werden verworfen (`DROP`), mit Ausnahme von DNS- und Gateway-Traffic zur FRITZ!Box.
 - **IPv6 Sperre:** Ausgehende Pakete in das lokale IPv6-Präfix sowie in das Link-Local-Subnetz `fe80::/10` werden geblockt.
 - **Ergebnis:** Selbst bei einer vollständigen Kompromittierung eines Containers in der DMZ kann ein Angreifer nicht auf andere Geräte im privaten Heimnetz überspringen.
 

@@ -35,7 +35,7 @@ Es wird ein ausgehender Cloudflare Tunnel (`cloudflared`) auf der DMZ-VM betrieb
 Die vorhandene FRITZ!Box unterstützt im internen Heimnetzwerk keine 802.1Q-VLANs zur Trennung von privaten Endgeräten und öffentlichen Serverdiensten. Sollte ein öffentlich erreichbarer Dienst in der DMZ kompromittiert werden, droht *Lateral Movement* (Angriffe auf PCs, Handys, NAS im Heimnetz).
 
 ### Entscheidung
-Die Segmentierung wird auf Hypervisor-Ebene via Proxmox VE Firewall realisiert. Auf der virtuellen Netzwerkschnittstelle der DMZ-VM wird ausgehender Verkehr (`OUT`) in das lokale Subnetz `192.168.178.0/24`, in das dynamische Telekom-IPv6-Präfix sowie in das Link-Local-Netz `fe80::/10` strikt geblockt (`DROP`).
+Die Segmentierung wird auf Hypervisor-Ebene via Proxmox VE Firewall realisiert. Auf der virtuellen Netzwerkschnittstelle der DMZ-VM wird ausgehender Verkehr (`OUT`) in das lokale LAN-Subnetz, in das dynamische IPv6-Präfix sowie in das Link-Local-Netz `fe80::/10` strikt geblockt (`DROP`).
 
 ### Konsequenzen
 * **Positiv:**
