@@ -30,31 +30,41 @@ Dieses Repository bildet die vollständige Konfiguration und Dokumentation meine
 ## 2. Netzwerk- & Sicherheitsarchitektur
 
 ```mermaid
+%%{init: {
+  "theme": "base",
+  "themeVariables": {
+    "fontSize": "13px"
+  },
+  "flowchart": {
+    "useMaxWidth": false,
+    "htmlLabels": true
+  }
+}}%%
 flowchart TD
     subgraph WAN [Externes Netz]
-        client(Web-Besucher)
-        admin(Admin Mobil)
+        client([Web-Besucher])
+        admin([Admin Mobil])
     end
 
     subgraph Perimeter [Perimeter Security]
-        cf_edge(Cloudflare Edge<br>DDoS & Anycast TLS)
-        fb_wg(FRITZ!Box<br>WireGuard VPN)
+        cf_edge([Cloudflare Edge<br>DDoS & Anycast TLS])
+        fb_wg([FRITZ!Box<br>WireGuard VPN])
     end
 
     subgraph Hypervisor [Proxmox VE Host - 192.168.178.222]
-        pve_gui(Proxmox Web-UI<br>Port 8006 & SSH)
-        pve_fw(Proxmox Firewall<br>Drop: LAN-Subnetz<br>Allow: WAN Gateway)
-        backup(VZDump Snapshots<br>2 TB HDD - tägl. 02:00)
+        pve_gui([Proxmox Web-UI<br>Port 8006 & SSH])
+        pve_fw([Proxmox Firewall<br>Drop: Heimnetz<br>Allow: WAN Gateway])
+        backup([VZDump Snapshots<br>2 TB HDD - täglich])
     end
 
     subgraph DMZ [Isolierte DMZ-VM - 192.168.178.68]
-        c_tunnel(cloudflared Daemon<br>Ausgehender Tunnel)
-        caddy(Caddy Reverse Proxy<br>Security-Header)
-        apps(Docker Services<br>read-only, unprivileged)
+        c_tunnel([cloudflared<br>Tunnel-Daemon])
+        caddy([Caddy Proxy<br>Security-Header])
+        apps([Docker Services<br>unprivileged])
     end
 
     subgraph LAN [Privates Heimnetz]
-        lan_clients(Heimnetz-Clients<br>192.168.178.0/24)
+        lan_clients([Heimnetz-Geräte<br>192.168.178.0/24])
     end
 
     %% Verbindungen
