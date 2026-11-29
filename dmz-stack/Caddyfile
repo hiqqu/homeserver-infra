@@ -1,0 +1,26 @@
+# ==========================================
+# Caddyfile: Routing & Security Headers
+# ==========================================
+
+{
+    # Global options
+    admin off
+    auto_https off
+}
+
+# Test / Ingress Entrypoint
+http://test.weber-infra.de, http://127.0.0.1:80 {
+    respond "Docker & Caddy Proxy-Stack laeuft erfolgreich auf der DMZ-VM!" 200 {
+        close
+    }
+
+    # Security Headers
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        Permissions-Policy "camera=(), microphone=(), geolocation=()"
+        -Server
+    }
+}
