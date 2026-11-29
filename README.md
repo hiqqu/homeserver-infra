@@ -31,30 +31,30 @@ Dieses Repository bildet die vollständige Konfiguration und Dokumentation meine
 
 ```mermaid
 flowchart TD
-    subgraph WAN ["Externes Netz"]
-        client["&nbsp;&nbsp;&nbsp;Web-Besucher&nbsp;&nbsp;&nbsp;"]
-        admin["&nbsp;&nbsp;&nbsp;Admin (Mobil)&nbsp;&nbsp;&nbsp;"]
+    subgraph WAN [Externes Netz]
+        client(Web-Besucher)
+        admin(Admin Mobil)
     end
 
-    subgraph Perimeter ["Perimeter Security"]
-        cf_edge["&nbsp;&nbsp;&nbsp;Cloudflare Edge&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;DDoS & Anycast TLS&nbsp;&nbsp;&nbsp;"]
-        fb_wg["&nbsp;&nbsp;&nbsp;FRITZ!Box&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;WireGuard VPN&nbsp;&nbsp;&nbsp;"]
+    subgraph Perimeter [Perimeter Security]
+        cf_edge(Cloudflare Edge<br>DDoS & Anycast TLS)
+        fb_wg(FRITZ!Box<br>WireGuard VPN)
     end
 
-    subgraph Hypervisor ["Proxmox VE Host (192.168.178.222)"]
-        pve_gui["&nbsp;&nbsp;&nbsp;Proxmox Web-UI&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;Port 8006 & SSH&nbsp;&nbsp;&nbsp;"]
-        pve_fw["&nbsp;&nbsp;&nbsp;Proxmox Firewall&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;Drop: LAN-Subnetz&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;Allow: WAN Gateway&nbsp;&nbsp;&nbsp;"]
-        backup["&nbsp;&nbsp;&nbsp;VZDump Snapshots&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;2 TB HDD (tägl. 02:00)&nbsp;&nbsp;&nbsp;"]
+    subgraph Hypervisor [Proxmox VE Host - 192.168.178.222]
+        pve_gui(Proxmox Web-UI<br>Port 8006 & SSH)
+        pve_fw(Proxmox Firewall<br>Drop: LAN-Subnetz<br>Allow: WAN Gateway)
+        backup(VZDump Snapshots<br>2 TB HDD - tägl. 02:00)
     end
 
-    subgraph DMZ ["Isolierte DMZ-VM (192.168.178.68)"]
-        c_tunnel["&nbsp;&nbsp;&nbsp;cloudflared Daemon&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;(Ausgehender Tunnel)&nbsp;&nbsp;&nbsp;"]
-        caddy["&nbsp;&nbsp;&nbsp;Caddy Reverse Proxy&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;(Security-Header)&nbsp;&nbsp;&nbsp;"]
-        apps["&nbsp;&nbsp;&nbsp;Docker Web Services&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;(read-only, unprivileged)&nbsp;&nbsp;&nbsp;"]
+    subgraph DMZ [Isolierte DMZ-VM - 192.168.178.68]
+        c_tunnel(cloudflared Daemon<br>Ausgehender Tunnel)
+        caddy(Caddy Reverse Proxy<br>Security-Header)
+        apps(Docker Services<br>read-only, unprivileged)
     end
 
-    subgraph LAN ["Privates Heimnetz"]
-        lan_clients["&nbsp;&nbsp;&nbsp;Heimnetz-Clients&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;192.168.178.0/24&nbsp;&nbsp;&nbsp;"]
+    subgraph LAN [Privates Heimnetz]
+        lan_clients(Heimnetz-Clients<br>192.168.178.0/24)
     end
 
     %% Verbindungen
