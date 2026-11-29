@@ -31,50 +31,44 @@ Dieses Repository bildet die vollständige Konfiguration und Dokumentation meine
 
 ```mermaid
 flowchart TD
-    subgraph WAN [Externes Netz]
-        client[Web-Besucher]
-        admin_mobile[Admin Mobil]
+    subgraph WAN ["Externes Netz"]
+        client["&nbsp;&nbsp;&nbsp;Web-Besucher&nbsp;&nbsp;&nbsp;"]
+        admin["&nbsp;&nbsp;&nbsp;Admin (Mobil)&nbsp;&nbsp;&nbsp;"]
     end
 
-    subgraph Perimeter [Perimeter Security]
-        cf_edge[Cloudflare Edge<br/>DDoS & TLS]
-        fb_wg[FRITZ!Box<br/>WireGuard VPN]
+    subgraph Perimeter ["Perimeter Security"]
+        cf_edge["&nbsp;&nbsp;&nbsp;Cloudflare Edge&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;DDoS & Anycast TLS&nbsp;&nbsp;&nbsp;"]
+        fb_wg["&nbsp;&nbsp;&nbsp;FRITZ!Box&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;WireGuard VPN&nbsp;&nbsp;&nbsp;"]
     end
 
-    subgraph Hypervisor [Proxmox VE Host - 192.168.178.222]
-        pve_gui[Proxmox Web-UI<br/>Port 8006 & SSH]
-        pve_fw[Proxmox Firewall<br/>Drop Heimnetz-Traffic<br/>Allow WAN Gateway]
-
-        subgraph DMZ_VM [Isolierte DMZ-VM - 192.168.178.68]
-            c_tunnel[cloudflared<br/>Tunnel-Daemon]
-            
-            subgraph Docker_Bridge [Docker proxy_net]
-                caddy[Caddy Reverse Proxy<br/>Security-Header]
-                app_services[Web Services<br/>unprivileged]
-            end
-        end
-
-        subgraph Backup_Storage [Backup Storage]
-            snapshots[VZDump VM-Snapshots<br/>2 TB HDD tägl. 02:00]
-        end
+    subgraph Hypervisor ["Proxmox VE Host (192.168.178.222)"]
+        pve_gui["&nbsp;&nbsp;&nbsp;Proxmox Web-UI&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;Port 8006 & SSH&nbsp;&nbsp;&nbsp;"]
+        pve_fw["&nbsp;&nbsp;&nbsp;Proxmox Firewall&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;Drop: LAN-Subnetz&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;Allow: WAN Gateway&nbsp;&nbsp;&nbsp;"]
+        backup["&nbsp;&nbsp;&nbsp;VZDump Snapshots&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;2 TB HDD (tägl. 02:00)&nbsp;&nbsp;&nbsp;"]
     end
 
-    subgraph Home_LAN [Privates Heimnetz]
-        lan_devices[LAN Clients<br/>192.168.178.0/24]
+    subgraph DMZ ["Isolierte DMZ-VM (192.168.178.68)"]
+        c_tunnel["&nbsp;&nbsp;&nbsp;cloudflared Daemon&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;(Ausgehender Tunnel)&nbsp;&nbsp;&nbsp;"]
+        caddy["&nbsp;&nbsp;&nbsp;Caddy Reverse Proxy&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;(Security-Header)&nbsp;&nbsp;&nbsp;"]
+        apps["&nbsp;&nbsp;&nbsp;Docker Web Services&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;(read-only, unprivileged)&nbsp;&nbsp;&nbsp;"]
     end
 
-    %% Datenflüsse
+    subgraph LAN ["Privates Heimnetz"]
+        lan_clients["&nbsp;&nbsp;&nbsp;Heimnetz-Clients&nbsp;&nbsp;&nbsp;<br/>&nbsp;&nbsp;&nbsp;192.168.178.0/24&nbsp;&nbsp;&nbsp;"]
+    end
+
+    %% Verbindungen
     client -->|HTTPS| cf_edge
     cf_edge <==>|Tunnel| c_tunnel
-    c_tunnel -->|HTTP| caddy
-    caddy --> app_services
+    c_tunnel --> caddy
+    caddy --> apps
 
-    admin_mobile ==>|WireGuard| fb_wg
+    admin ==>|WireGuard| fb_wg
     fb_wg -->|Web-UI & SSH| pve_gui
-    fb_wg -->|SSH Key-Only| DMZ_VM
+    fb_wg -->|SSH Key-Only| DMZ
 
-    pve_fw -.->|Blockiert Lateral Movement| lan_devices
-    DMZ_VM -.->|Automatisches Backup| snapshots
+    pve_fw -.->|Blockiert Lateral Movement| lan_clients
+    DMZ -.->|Snapshot-Job| backup
 ```
 
 ---
