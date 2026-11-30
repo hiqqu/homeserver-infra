@@ -132,3 +132,27 @@ Wird ein Monitoring-Dienst innerhalb derselben VM betrieben, die er überwachen 
   * Sofortige Push-Zustellung aufs Smartphone ohne Notwendigkeit, Drittanbieter-Apps wie Discord ständig aktiv zu prüfen.
 * **Negativ / Trade-off:**
   * Benötigt einen zusätzlichen leichtgewichtigen LXC-Container (~150 MB RAM-Bedarf).
+
+---
+
+## ADR-007: Granulare DMZ-Whitelist & L7-Härtung für Public Status Page
+
+* **Status:** Akzeptiert & Implementiert
+* **Datum:** November 2026
+
+### Kontext
+Uptime Kuma läuft zur Out-of-Band-Entkopplung im unprivilegierten internen LXC-Container (`CT101`). Für externe Besucher soll unter `status.weber-infra.de` eine öffentliche System-Statusseite bereitgestellt werden, ohne dass die DMZ-Isolation aufgeweicht oder administrative Funktionen exponiert werden.
+
+### Entscheidung
+Kombination aus striktem Least-Privilege-Firewalling auf Hypervisor-Ebene und L7-Pfadfilterung im Reverse Proxy:
+1. **Perimeter-Schutz:** An der FRITZ!Box bleiben weiterhin alle Ports geschlossen; der externe Zugriff erfolgt über den ausgehenden Cloudflare Tunnel.
+2. **Hypervisor-Firewall (L3/L4):** Die Proxmox Dual-Stack-Firewall blockiert weiterhin ausgehenden Traffic der DMZ-VM in das gesamte private LAN-Subnetz (`DROP`). Es wird ausschließlich eine granulare Whitelist-Regel auf die Ziel-IP von `CT101` und TCP-Port `3001` gestattet.
+3. **Reverse Proxy (L7-Härtung):** Caddy leitet `/` per `302 Redirect` auf `/status/default` und blockiert sämtliche Admin- und Konfigurationspfade (`/dashboard*`, `/manage-status-page*`, `/settings*`, `/add*`, `/edit*`) mit `403 Forbidden`.
+
+### Konsequenzen
+* **Positiv:**
+  * Öffentliche Statusseite mit gültigem TLS ohne Öffnung von Router-Ports oder Betrieb einer zweiten Status-Instanz.
+  * Selbst bei Kompromittierung der DMZ-VM bleibt der Rest des Heimnetzes (inkl. Proxmox-Host) vollständig unerreichbar.
+  * Administration des Monitorings bleibt ausschließlich auf das private WireGuard-VPN beschränkt.
+* **Negativ / Trade-off:**
+  * Minimale, explizit definierte Einzelport-Ausnahme in der DMZ-Firewallregelwerk-Datei.

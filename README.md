@@ -22,14 +22,14 @@ Dieses Repository bildet die vollständige Konfiguration und Dokumentation meine
   * **Public Ingress (Öffentlich):** Externe Webdienste werden über ausgehende **Cloudflare Tunnels (`cloudflared`)** bereitgestellt. Die private Telekom-Dual-Stack-IP (IPv4 und IPv6-Präfix) bleibt im weltweiten DNS unsichtbar und ist gegen DDoS geschützt. An der heimischen FRITZ!Box existieren **0 offene Portweiterleitungen**.
 * **Kompensation fehlender Router-VLANs auf Hypervisor-Ebene:**
   * Da Standard-Consumer-Router (FRITZ!Box) keine echten 802.1Q-VLANs im LAN unterstützen, kapselt eine dedizierte **Debian-12-DMZ-VM** alle öffentlichen Dienste.
-  * Eine strikte **Proxmox Dual-Stack-Firewall** auf der virtuellen Netzwerkschnittstelle unterbindet jegliches *Lateral Movement* in das private Heimnetzwerk sowohl für IPv4 (lokales LAN-Subnetz) als auch für IPv6 (Heimnetz-Präfix & Link-Local `fe80::/10`).
+  * Eine strikte **Proxmox Dual-Stack-Firewall** auf der virtuellen Netzwerkschnittstelle unterbindet jegliches *Lateral Movement* in das private Heimnetzwerk sowohl für IPv4 (lokales LAN-Subnetz) als auch für IPv6 (Heimnetz-Präfix & Link-Local `fe80::/10`). Für die öffentliche Statusseite existiert ausschließlich eine granulare Least-Privilege-Ausnahme auf den Uptime-Kuma-Port (`CT101:3001/tcp`).
 * **Automatisierte 3-2-1 Disaster Recovery Strategie:**
   * Hypervisor-Level Snapshots via Proxmox `vzdump` (ZSTD) auf der dedizierten Backup-Festplatte (`HDD_2TB`).
   * Anwendungs- & Daten-Level Backups via `restic` (AES-256) in einem separaten 300-GB-Volume auf `HDD_2TB`, täglich automatisiert per systemd Timer.
   * Offsite-Replikation des verschlüsselten Restic-Repositories in die Cloud (Google Drive) via `rclone`.
 * **Out-of-Band Monitoring & Observability:**
   * Autarker **Uptime Kuma** Dienst in einem isolierten, unprivilegierten Debian-12-LXC-Container (`CT101`).
-  * Überwacht externe Endpunkte und SSL-Zertifikate von außen über die Cloudflare Edge und alarmiert bei Latenz-Spikes oder Ausfällen in Echtzeit via **ntfy Push-Nachrichten** auf das Smartphone.
+  * Überwacht externe Endpunkte und SSL-Zertifikate von außen über die Cloudflare Edge und alarmiert bei Latenz-Spikes oder Ausfällen in Echtzeit via **ntfy Push-Nachrichten** auf das Smartphone. Eine gehärtete öffentliche Statusseite ist unter `https://status.weber-infra.de` abrufbar, während Admin-Routen auf Reverse-Proxy-Ebene (`403 Forbidden`) gesperrt bleiben.
 * **Deklaratives GitOps & Secret-Hygiene:**
   * Keine GUI-Proxy-Klickwerkzeuge (wie Nginx Proxy Manager). Routing-Regeln werden als versionskontrolliertes `Caddyfile` gepflegt.
   * Alle Konfigurations-Secrets (API-Tokens, Passwörter) werden mit **Mozilla SOPS** und **age (X25519 / AES-256-GCM)** verschlüsselt direkt im Git-Repository versioniert.
@@ -64,20 +64,20 @@ flowchart TD
 
     subgraph Hypervisor [Proxmox VE Host - Bare Metal]
         pve_gui[Proxmox Web-UI<br>Port 8006 & SSH]
-        pve_fw[Proxmox Firewall<br>Drop: LAN-Subnetz<br>Allow: WAN Gateway]
+        pve_fw["Proxmox Firewall<br>Drop: LAN & IPv6<br>Allow: Gateway & CT101:3001"]
         vzdump_disk[HDD_2TB Storage<br>VZDump VM-Snapshots 02:00]
         restic_disk[HDD_2TB Storage<br>Dedicated 300GB Backup Mount]
     end
 
     subgraph DMZ [DMZ-VM 100 - Isolierte Workloads]
         c_tunnel[cloudflared Daemon<br>Ausgehender Tunnel]
-        caddy[Caddy Reverse Proxy<br>Security-Header]
+        caddy["Caddy Reverse Proxy<br>Security-Header & L7-Filter<br>Statuspage & 403 auf /dashboard"]
         apps[Docker Web Services<br>read-only, unprivileged]
         backup_agent[Restic & Rclone Agent<br>Daily Systemd Timer 03:30]
     end
 
     subgraph Monitoring [Monitoring LXC 101 - Out-of-Band]
-        kuma[Uptime Kuma<br>Heartbeat & SSL Checks]
+        kuma["Uptime Kuma<br>Checks & Public Statuspage"]
         ntfy[ntfy Push Gateway<br>Sofortalarmierung]
     end
 
@@ -90,10 +90,13 @@ flowchart TD
     cf_edge <==>|Tunnel| c_tunnel
     c_tunnel --> caddy
     caddy --> apps
+    caddy -->|status.weber-infra.de| pve_fw
+    pve_fw -->|Whitelist TCP 3001| kuma
 
     admin ==>|WireGuard| fb_wg
     fb_wg -->|Web-UI & SSH| pve_gui
     fb_wg -->|SSH Key-Only| DMZ
+    fb_wg -->|Admin /dashboard| kuma
 
     pve_fw -.->|Blockiert Lateral Movement| lan_clients
 
@@ -143,8 +146,8 @@ flowchart TD
 
 ### 4.2 Proxmox Dual-Stack-Firewall (Anti-Lateral-Movement)
 Da am Internetanschluss echter Telekom-Dual-Stack (IPv4 & dynamisches IPv6-/56-Präfix) anliegt, muss eine DMZ zwingend protokollübergreifend isoliert werden:
-- **IPv4 Sperre:** Ausgehende Pakete in das private LAN-Subnetz werden verworfen (`DROP`), mit Ausnahme von DNS- und Gateway-Traffic zur FRITZ!Box.
-- **IPv6 Sperre:** Ausgehende Pakete in das lokale IPv6-Präfix sowie in das Link-Local-Subnetz `fe80::/10` werden geblockt.
+- **IPv4 Sperre:** Ausgehende Pakete in das private LAN-Subnetz werden verworfen (`DROP`), mit Ausnahme von DNS-/DHCP-Traffic zur FRITZ!Box sowie einer expliziten Whitelist-Regel auf Port `3001/tcp` zum Monitoring-LXC (`CT101`).
+- **IPv6 Sperre:** Ausgehende Pakete in das lokale IPv6-Präfix sowie in das Link-Local-Subnetz `fe80::/10` (und `fc00::/7`) werden geblockt.
 - **Ergebnis:** Selbst bei einer vollständigen Kompromittierung eines Containers in der DMZ kann ein Angreifer nicht auf andere Geräte im privaten Heimnetz überspringen.
 
 ### 4.3 Container-Sicherheit & Least Privilege
@@ -153,6 +156,12 @@ Container innerhalb des `dmz-stack` werden nach Best Practices betrieben:
 - Drop von Linux-Capabilities: `cap_drop: [ALL]`.
 - Schreibgeschützte Root-Dateisysteme: `read_only: true` mit gezielten `tmpfs`-Mounts für ephemere Verzeichnisse (`/tmp`, `/run`).
 - Verhinderung von Privilege Escalation: `security_opt: [no-new-privileges:true]`.
+
+### 4.4 L7-Reverse-Proxy-Härtung (Public Status Page)
+Für die Bereitstellung der öffentlichen Statusseite (`https://status.weber-infra.de`) trennt Caddy öffentliche Statusdaten strikt von administrativen Funktionen:
+- **Startseiten-Redirect:** Anfragen an `/` werden per `302` direkt auf `/status/default` umgeleitet.
+- **Admin-Pfad-Sperre:** Zugriffe auf `/dashboard*`, `/manage-status-page*`, `/settings*`, `/add*` und `/edit*` werden am Reverse Proxy mit `403 Forbidden` abgelehnt.
+- **Interner Admin-Zugriff:** Die Konfiguration von Monitoren erfolgt ausschließlich über das private WireGuard-VPN.
 
 ---
 
@@ -220,6 +229,7 @@ Die Datensicherung folgt der branchenüblichen **3-2-1 Regel** (3 Kopien der Dat
 Die Überwachung erfolgt strikt entkoppelt von der Produktions-VM in einem separaten Proxmox LXC-Container (`CT101`):
 
 * **Uptime Kuma:** Überwacht HTTP(S)-Heartbeats, Latenzen und SSL-Zertifikatslaufzeiten über den echten externen Pfad (`https://test.weber-infra.de`). Dadurch werden auch Probleme im Cloudflare-Routing sofort detektiert.
+* **Öffentliche Statusseite (`https://status.weber-infra.de`):** Über Cloudflare Tunnel und Caddy (`L7-Filter` + Proxmox Firewall Whitelist `CT101:3001/tcp`) für Besucher einsehbar, während das Admin-Dashboard von außen gesperrt bleibt.
 * **Push-Alarmierung (ntfy):** Sofortige Benachrichtigung auf mobile Endgeräte via `ntfy` mit Priorität 5 bei Ausfällen.
 * **Autarkes Design:** Stürzt die DMZ-VM ab oder gerät in eine Kernel-Panic, bleibt das Monitoring unbeeinflusst und alarmiert zuverlässig.
 
@@ -235,3 +245,4 @@ Kurzbegründungen für getroffene Schlüsselentscheidungen (Details siehe [`docs
 * **ADR-004 (SOPS + age statt lokaler .env-Dateien):** Erlaubt die vollständige Versionierung des Stacks in öffentlichen Repositories bei 100 % mathematischer Geheimhaltung sensibler Daten.
 * **ADR-005 (3-2-1 Hybrid-Backup via Restic & Rclone):** Kombiniert Disaster-Recovery des gesamten Hypervisors mit granulatem, dateibasiertem Restore und verschlüsselter Cloud-Replikation.
 * **ADR-006 (Out-of-Band Monitoring via LXC & ntfy):** Entkoppelte Überwachung außerhalb der DMZ verhindert blinde Flecken bei Serverabstürzen.
+* **ADR-007 (Granulare DMZ-Whitelist & L7-Härtung für Public Status Page):** Ermöglicht die öffentliche Bereitstellung von `status.weber-infra.de` über eine strikt auf `CT101:3001/tcp` begrenzte Firewall-Ausnahme bei gleichzeitiger `403`-Sperre aller Admin-Pfade im Reverse Proxy.
