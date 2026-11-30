@@ -85,3 +85,50 @@ Alle vertraulichen Konfigurationsdateien (`*.enc.env`, `*.enc.yaml`) werden mit 
   * Vollständiges Disaster-Recovery: Bei Hardwareausfall reicht das Git-Repo und der in Bitwarden gesicherte private Schlüssel.
 * **Negativ / Trade-off:**
   * Das Deployment erfordert die Bereitstellung des privaten Schlüssels auf der Ziel-VM.
+
+---
+
+## ADR-005: 3-2-1 Hybrid-Backup mit Restic und Rclone
+
+* **Status:** Akzeptiert & Implementiert
+* **Datum:** November 2026
+
+### Kontext
+Ein reines Hypervisor-Snapshot-Backup (Proxmox VZDump) schützt zwar vor einem Ausfall des gesamten Systems, ist jedoch speicherintensiv und ungeeignet für das schnelle Wiederherstellen einzelner Konfigurationsdateien oder Datenbank-Dumps. Zudem schützt eine lokale Festplatte nicht vor Einbruch, Brand oder Hardware-Defekt des gesamten Host-Systems.
+
+### Entscheidung
+Implementierung einer zweistufigen 3-2-1 Backup-Strategie:
+1. **Hypervisor-Ebene:** Tägliche VZDump-Sicherung (ZSTD) der kompletten VM auf die primäre Backup-Festplatte (`HDD_2TB`).
+2. **Applikations-Ebene:** Tägliche, inkrementelle, deduplizierte und AES-256-verschlüsselte Sicherung aller persistenten Anwendungsdaten (`/opt`) via `restic` auf eine dedizierte 300-GB-Partition auf `HDD_2TB`.
+3. **Offsite-Cloud-Spiegelung:** Automatische Replikation des verschlüsselten Restic-Repositorys nach Google Drive mittels `rclone` (unter Verwendung des eingeschränkten API-Scopes `drive.file`).
+
+### Konsequenzen
+* **Positiv:**
+  * 3 Kopien auf 2 unterschiedlichen lokalen Medien und 1 externer Cloud-Instanz (3-2-1 Regel erfüllt).
+  * Restic dedupliziert Blöcke effizient, wodurch das Backup-Fenster extrem kurz bleibt (< 30 Sekunden).
+  * Zero-Knowledge in der Cloud: Google Drive sieht ausschließlich bereits clientseitig stark verschlüsselte Restic-Chunks.
+* **Negativ / Trade-off:**
+  * Cloud-Synchronisation benötigt ausgehende Upload-Bandbreite (durch Deduplizierung jedoch minimal).
+
+---
+
+## ADR-006: Out-of-Band Observability mit Uptime Kuma (LXC) & ntfy
+
+* **Status:** Akzeptiert & Implementiert
+* **Datum:** November 2026
+
+### Kontext
+Wird ein Monitoring-Dienst innerhalb derselben VM betrieben, die er überwachen soll, führt ein Ausfall des Hosts oder der VM dazu, dass auch das Monitoring stirbt („Blinder Fleck“). E-Mail- oder Discord-Benachrichtigungen werden im Alltag oft übersehen oder verzögert zugestellt.
+
+### Entscheidung
+1. **Out-of-Band Trennung:** Uptime Kuma läuft in einem eigenständigen, unprivilegierten Debian-12-LXC-Container (`CT101`) direkt auf dem Proxmox-Hypervisor, isoliert von der DMZ-VM.
+2. **End-to-End Monitoring:** Überwacht wird der vollständige externe Zugriffspfad (`https://test.weber-infra.de`) über das Cloudflare Edge-Netzwerk.
+3. **Echtzeit-Alarmierung:** Anbindung an ein `ntfy`-Topic für direkte Push-Benachrichtigungen auf mobile Endgeräte (High-Priority Alarm bei Down-Events).
+
+### Konsequenzen
+* **Positiv:**
+  * Vollständige Unabhängigkeit vom Zustand der DMZ-VM oder von Docker.
+  * Erkennt auch DNS-, SSL- oder Cloudflare-Tunnel-Störungen, die ein interner Ping-Check nicht erfassen würde.
+  * Sofortige Push-Zustellung aufs Smartphone ohne Notwendigkeit, Drittanbieter-Apps wie Discord ständig aktiv zu prüfen.
+* **Negativ / Trade-off:**
+  * Benötigt einen zusätzlichen leichtgewichtigen LXC-Container (~150 MB RAM-Bedarf).

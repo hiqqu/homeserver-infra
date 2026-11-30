@@ -1,6 +1,6 @@
 # 🛡️ Homeserver Infrastructure & Zero-Trust GitOps Portfolio
 
-> Deklarative, hochsichere Hybrid-DMZ-Architektur auf Proxmox VE Basis mit Dual-Stack-Segmentierung, verschlüsseltem GitOps Secret-Management via Mozilla SOPS/age und Zero-Port-Forwarding Ingress.
+> Deklarative, hochsichere Hybrid-DMZ-Architektur auf Proxmox VE Basis mit Dual-Stack-Segmentierung, verschlüsseltem GitOps Secret-Management via Mozilla SOPS/age, automatisiertem 3-2-1 Disaster Recovery und Out-of-Band Push-Monitoring.
 
 ![Architecture Status](https://img.shields.io/badge/Architecture-Phase%201%20Production-success?style=flat-square)
 ![Hypervisor](https://img.shields.io/badge/Proxmox%20VE-9.2-E57000?style=flat-square&logo=proxmox)
@@ -8,6 +8,8 @@
 ![Edge](https://img.shields.io/badge/Cloudflare%20Tunnel-Zero%20Trust-F38020?style=flat-square&logo=cloudflare)
 ![Proxy](https://img.shields.io/badge/Caddy-Reverse%20Proxy-1F88C0?style=flat-square&logo=caddy)
 ![Security](https://img.shields.io/badge/Secrets-SOPS%20%2B%20age-informational?style=flat-square)
+![Backup](https://img.shields.io/badge/Backup-3--2--1%20Restic%20%2B%20Rclone-blue?style=flat-square)
+![Monitoring](https://img.shields.io/badge/Monitoring-Uptime%20Kuma%20%2B%20ntfy-green?style=flat-square)
 
 ---
 
@@ -21,6 +23,13 @@ Dieses Repository bildet die vollständige Konfiguration und Dokumentation meine
 * **Kompensation fehlender Router-VLANs auf Hypervisor-Ebene:**
   * Da Standard-Consumer-Router (FRITZ!Box) keine echten 802.1Q-VLANs im LAN unterstützen, kapselt eine dedizierte **Debian-12-DMZ-VM** alle öffentlichen Dienste.
   * Eine strikte **Proxmox Dual-Stack-Firewall** auf der virtuellen Netzwerkschnittstelle unterbindet jegliches *Lateral Movement* in das private Heimnetzwerk sowohl für IPv4 (lokales LAN-Subnetz) als auch für IPv6 (Heimnetz-Präfix & Link-Local `fe80::/10`).
+* **Automatisierte 3-2-1 Disaster Recovery Strategie:**
+  * Hypervisor-Level Snapshots via Proxmox `vzdump` (ZSTD) auf der dedizierten Backup-Festplatte (`HDD_2TB`).
+  * Anwendungs- & Daten-Level Backups via `restic` (AES-256) in einem separaten 300-GB-Volume auf `HDD_2TB`, täglich automatisiert per systemd Timer.
+  * Offsite-Replikation des verschlüsselten Restic-Repositories in die Cloud (Google Drive) via `rclone`.
+* **Out-of-Band Monitoring & Observability:**
+  * Autarker **Uptime Kuma** Dienst in einem isolierten, unprivilegierten Debian-12-LXC-Container (`CT101`).
+  * Überwacht externe Endpunkte und SSL-Zertifikate von außen über die Cloudflare Edge und alarmiert bei Latenz-Spikes oder Ausfällen in Echtzeit via **ntfy Push-Nachrichten** auf das Smartphone.
 * **Deklaratives GitOps & Secret-Hygiene:**
   * Keine GUI-Proxy-Klickwerkzeuge (wie Nginx Proxy Manager). Routing-Regeln werden als versionskontrolliertes `Caddyfile` gepflegt.
   * Alle Konfigurations-Secrets (API-Tokens, Passwörter) werden mit **Mozilla SOPS** und **age (X25519 / AES-256-GCM)** verschlüsselt direkt im Git-Repository versioniert.
@@ -41,7 +50,7 @@ Dieses Repository bildet die vollständige Konfiguration und Dokumentation meine
 flowchart TD
     subgraph WAN [Externes Netz]
         client[Web-Besucher]
-        admin[Admin Mobil]
+        admin[Admin Smartphone & Laptop]
     end
 
     subgraph Perimeter [Perimeter & Edge Security]
@@ -49,23 +58,34 @@ flowchart TD
         fb_wg[FRITZ!Box<br>WireGuard VPN]
     end
 
-    subgraph Hypervisor [Proxmox VE Host - Hypervisor]
-        pve_gui[Proxmox Web-UI<br>Port 8006 & SSH]
-        pve_fw[Proxmox Firewall<br>Drop: LAN-Subnetz<br>Allow: WAN Gateway]
-        backup[VZDump Snapshots<br>2 TB HDD - täglich]
+    subgraph Offsite [Offsite Cloud Storage]
+        gdrive[Google Drive<br>Verschlüsseltes Restic-Mirror]
     end
 
-    subgraph DMZ [Isolierte DMZ-VM - Segmentiert]
+    subgraph Hypervisor [Proxmox VE Host - Bare Metal]
+        pve_gui[Proxmox Web-UI<br>Port 8006 & SSH]
+        pve_fw[Proxmox Firewall<br>Drop: LAN-Subnetz<br>Allow: WAN Gateway]
+        vzdump_disk[HDD_2TB Storage<br>VZDump VM-Snapshots 02:00]
+        restic_disk[HDD_2TB Storage<br>Dedicated 300GB Backup Mount]
+    end
+
+    subgraph DMZ [DMZ-VM 100 - Isolierte Workloads]
         c_tunnel[cloudflared Daemon<br>Ausgehender Tunnel]
         caddy[Caddy Reverse Proxy<br>Security-Header]
         apps[Docker Web Services<br>read-only, unprivileged]
+        backup_agent[Restic & Rclone Agent<br>Daily Systemd Timer 03:30]
+    end
+
+    subgraph Monitoring [Monitoring LXC 101 - Out-of-Band]
+        kuma[Uptime Kuma<br>Heartbeat & SSL Checks]
+        ntfy[ntfy Push Gateway<br>Sofortalarmierung]
     end
 
     subgraph LAN [Privates Heimnetz]
         lan_clients[Heimnetz-Clients<br>Privates LAN]
     end
 
-    %% Verbindungen & Datenflüsse
+    %% Datenflüsse
     client -->|HTTPS| cf_edge
     cf_edge <==>|Tunnel| c_tunnel
     c_tunnel --> caddy
@@ -76,7 +96,16 @@ flowchart TD
     fb_wg -->|SSH Key-Only| DMZ
 
     pve_fw -.->|Blockiert Lateral Movement| lan_clients
-    DMZ -.->|Snapshot-Job| backup
+
+    %% Backup-Pfade
+    DMZ -.->|Snapshot-Job 02:00| vzdump_disk
+    backup_agent -->|Verschlüsseltes Backup| restic_disk
+    backup_agent ==>|Rclone Sync 3-2-1| gdrive
+
+    %% Monitoring-Pfade
+    kuma -->|HTTP Ingress Check| cf_edge
+    kuma -.->|Alert bei Ausfall| ntfy
+    ntfy ==>|Push-Notification| admin
 ```
 
 ---
@@ -94,8 +123,12 @@ flowchart TD
 │   └── .env.example      # Vorlage für Umgebungsvariablen (Dummy-Werte)
 ├── docs/                 # Vertiefende Dokumentation & Architecture Decision Records
 │   └── ADR.md            # Dokumentierte Architekturentscheidungen
-├── scripts/              # Hilfsskripte für Backup-Verifikation & Deployment
-└── secrets/              # Verschlüsselte Secret-Dateien (*.enc.yaml, *.enc.env)
+├── scripts/              # Automatisierungsskripte (Restic 3-2-1 Backup & Cloud Sync)
+│   └── backup-homeserver.sh
+├── secrets/              # Verschlüsselte Secret-Dateien (*.enc.yaml, *.enc.env)
+└── systemd/              # Reproduzierbare Systemd Service- & Timer-Units
+    ├── homeserver-backup.service
+    └── homeserver-backup.timer
 ```
 
 ---
@@ -141,15 +174,58 @@ sops -d secrets/cloudflare.enc.env
 
 ---
 
-## 6. Disaster Recovery & Backup-Strategie
+## 6. Disaster Recovery & 3-2-1 Backup-Strategie
 
-* **Vollständige Hypervisor-Snapshots:** Tägliche, unterbrechungsfreie Sicherung der gesamten DMZ-VM (`vzdump`) via ZSTD-Kompression auf die 2-TB-Backup-Festplatte (`HDD1`).
-* **Aufbewahrungsrichtlinie (Retention):** `keep-last=7` stellt rollierend die letzten 7 Tage bereit und verhindert das Volllaufen des Speichers.
-* **Recovery Time Objective (RTO):** Vollständiger Restore der virtuellen Maschine und aller Container innerhalb von **< 2 Minuten**.
+Die Datensicherung folgt der branchenüblichen **3-2-1 Regel** (3 Kopien der Daten, 2 verschiedene Speichermedien, 1 Kopie extern/offsite):
+
+```text
+               ┌─────────────────────────┐
+               │  Produktionsdaten (DMZ) │ (Kopie 1: Live NVMe)
+               └────────────┬────────────┘
+                            │
+              ┌─────────────┴─────────────┐
+              ▼                           ▼
+   [Proxmox VZDump 02:00]      [Restic Snapshot 03:30]
+              │                           │
+              ▼                           ▼
+     ┌─────────────────┐         ┌─────────────────┐
+     │ Storage: HDD_2TB│         │ Storage: HDD_2TB│ (Kopie 2: Lokale Disks)
+     │  (VM-Snapshot)  │         │  (Restic Repo)  │
+     └─────────────────┘         └────────┬────────┘
+                                          │
+                                     [Rclone Sync]
+                                          │
+                                          ▼
+                                 ┌─────────────────┐
+                                 │  Google Drive   │ (Kopie 3: Offsite Cloud)
+                                 │  (AES-256 enc)  │
+                                 └─────────────────┘
+```
+
+1. **Hypervisor-Ebene (Disaster Recovery):**
+   - Tägliche VZDump-Sicherung der gesamten VM (Disk & RAM-Zustand) komprimiert mit ZSTD auf `HDD_2TB`.
+   - **Aufbewahrungsrichtlinie (Retention):** `keep-last=7` rollierend.
+   - **Recovery Time Objective (RTO):** Vollständiger Boot einer neuen VM in **< 2 Minuten**.
+2. **Applikations- & Datei-Ebene (Granulares Restore):**
+   - Tägliche Deduplizierung und AES-256-Verschlüsselung der Docker-Volumes (`/opt`, Docker Compose Stacks, Datenbanken) via `restic` auf ein dediziertes 300-GB-Mount auf `HDD_2TB`.
+   - Automatisches Pruning mit Retention: 7 tägliche, 4 wöchentliche und 6 monatliche Snapshots.
+3. **Offsite-Cloud-Spiegelung (Ransomware- & Brandschutz):**
+   - Das verschlüsselte Restic-Repository wird via `rclone` (Least-Privilege API-Scope `drive.file`) vollständig nach Google Drive synchronisiert.
+   - Selbst bei Totalverlust der Hardware oder Beschlagnahmung/Brand sind alle Applikationszustände extern mathematisch sicher wiederherstellbar.
 
 ---
 
-## 7. Architecture Decision Records (ADRs)
+## 7. Monitoring & Observability (Out-of-Band)
+
+Die Überwachung erfolgt strikt entkoppelt von der Produktions-VM in einem separaten Proxmox LXC-Container (`CT101`):
+
+* **Uptime Kuma:** Überwacht HTTP(S)-Heartbeats, Latenzen und SSL-Zertifikatslaufzeiten über den echten externen Pfad (`https://test.weber-infra.de`). Dadurch werden auch Probleme im Cloudflare-Routing sofort detektiert.
+* **Push-Alarmierung (ntfy):** Sofortige Benachrichtigung auf mobile Endgeräte via `ntfy` mit Priorität 5 bei Ausfällen.
+* **Autarkes Design:** Stürzt die DMZ-VM ab oder gerät in eine Kernel-Panic, bleibt das Monitoring unbeeinflusst und alarmiert zuverlässig.
+
+---
+
+## 8. Architecture Decision Records (ADRs)
 
 Kurzbegründungen für getroffene Schlüsselentscheidungen (Details siehe [`docs/ADR.md`](docs/ADR.md)):
 
@@ -157,3 +233,5 @@ Kurzbegründungen für getroffene Schlüsselentscheidungen (Details siehe [`docs
 * **ADR-002 (Hypervisor-Firewall statt Hardware-VLAN-Switch):** Ermöglicht kompromisslose DMZ-Isolierung hinter bestehender Consumer-Router-Hardware ohne zusätzliche Hardwarekosten.
 * **ADR-003 (Caddyfile statt GUI-Reverse-Proxy):** Deklarative Textkonfiguration ermöglicht GitOps, Code-Reviews und Versionskontrolle für alle Routing-Regeln.
 * **ADR-004 (SOPS + age statt lokaler .env-Dateien):** Erlaubt die vollständige Versionierung des Stacks in öffentlichen Repositories bei 100 % mathematischer Geheimhaltung sensibler Daten.
+* **ADR-005 (3-2-1 Hybrid-Backup via Restic & Rclone):** Kombiniert Disaster-Recovery des gesamten Hypervisors mit granulatem, dateibasiertem Restore und verschlüsselter Cloud-Replikation.
+* **ADR-006 (Out-of-Band Monitoring via LXC & ntfy):** Entkoppelte Überwachung außerhalb der DMZ verhindert blinde Flecken bei Serverabstürzen.
