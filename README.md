@@ -19,7 +19,7 @@ Dieses Repository bildet die vollständige Konfiguration und Dokumentation meine
 
 * **Strikte Trennung von Control-Plane & Public Ingress:**
   * **Control-Plane (Rein privat):** Der administrative Zugriff auf Proxmox VE (Port 8006), SSH-Konsolen und interne Managementschnittstellen erfolgt ausschließlich über einen verschlüsselten WireGuard-Tunnel (FRITZ!Box). **Kein einziger Administrationsport ist im Internet exponiert.**
-  * **Public Ingress (Öffentlich):** Externe Webdienste werden über ausgehende **Cloudflare Tunnels (`cloudflared`)** bereitgestellt. Die private Telekom-Dual-Stack-IP (IPv4 und IPv6-Präfix) bleibt im weltweiten DNS unsichtbar und ist gegen DDoS geschützt. An der heimischen FRITZ!Box existieren **0 offene Portweiterleitungen**.
+  * **Public Ingress (Öffentlich):** Externe Webdienste werden über ausgehende **Cloudflare Tunnels (`cloudflared`)** bereitgestellt. Die private Telekom-Dual-Stack-IP (IPv4 und IPv6-Präfix) bleibt im weltweiten DNS unsichtbar und ist gegen DDoS geschützt. An der heimischen FRITZ!Box existieren **0 offene Portweiterleitungen**. Nicht-öffentliche Web-Endpunkte (z. B. `gate.weber-infra.de`) werden zusätzlich durch **Cloudflare Access** (Zero-Trust Edge-Login via Einmal-PIN) abgesichert, bevor eine Anfrage die DMZ-VM erreicht.
 * **Kompensation fehlender Router-VLANs auf Hypervisor-Ebene:**
   * Da Standard-Consumer-Router (FRITZ!Box) keine echten 802.1Q-VLANs im LAN unterstützen, kapselt eine dedizierte **Debian-12-DMZ-VM** alle öffentlichen Dienste.
   * Eine strikte **Proxmox Dual-Stack-Firewall** auf der virtuellen Netzwerkschnittstelle unterbindet jegliches *Lateral Movement* in das private Heimnetzwerk sowohl für IPv4 (lokales LAN-Subnetz) als auch für IPv6 (Heimnetz-Präfix & Link-Local `fe80::/10`). Für die öffentliche Statusseite existiert ausschließlich eine granulare Least-Privilege-Ausnahme auf den Uptime-Kuma-Port (`CT101:3001/tcp`).
@@ -54,7 +54,7 @@ flowchart TD
     end
 
     subgraph Perimeter [Perimeter & Edge Security]
-        cf_edge[Cloudflare Edge<br>DDoS & Anycast TLS]
+        cf_edge["Cloudflare Edge<br>DDoS, Anycast TLS & Access"]
         fb_wg[FRITZ!Box<br>WireGuard VPN]
     end
 
@@ -163,6 +163,11 @@ Für die Bereitstellung der öffentlichen Statusseite (`https://status.weber-inf
 - **Admin-Pfad-Sperre:** Zugriffe auf `/dashboard*`, `/manage-status-page*`, `/settings*`, `/add*` und `/edit*` werden am Reverse Proxy mit `403 Forbidden` abgelehnt.
 - **Interner Admin-Zugriff:** Die Konfiguration von Monitoren erfolgt ausschließlich über das private WireGuard-VPN.
 
+### 4.5 Cloudflare Access (Zero-Trust Edge-Authentifizierung)
+Für geschützte Endpunkte (z. B. `https://gate.weber-infra.de`) prüft Cloudflare Access bereits an der Edge-Schicht die Identität, bevor Traffic in den Tunnel gelangt:
+- **Default-Deny-Prinzip:** Unauthentifizierte Anfragen werden per `302 Redirect` auf die Cloudflare-Access-Loginseite umgeleitet.
+- **Identitäts-Policy (`Allow Admin Only`):** Freigabe ausschließlich für autorisierte E-Mail-Adressen mittels Einmal-PIN (One-time PIN).
+
 ---
 
 ## 5. Secret-Management mit Mozilla SOPS & age
@@ -246,3 +251,4 @@ Kurzbegründungen für getroffene Schlüsselentscheidungen (Details siehe [`docs
 * **ADR-005 (3-2-1 Hybrid-Backup via Restic & Rclone):** Kombiniert Disaster-Recovery des gesamten Hypervisors mit granulatem, dateibasiertem Restore und verschlüsselter Cloud-Replikation.
 * **ADR-006 (Out-of-Band Monitoring via LXC & ntfy):** Entkoppelte Überwachung außerhalb der DMZ verhindert blinde Flecken bei Serverabstürzen.
 * **ADR-007 (Granulare DMZ-Whitelist & L7-Härtung für Public Status Page):** Ermöglicht die öffentliche Bereitstellung von `status.weber-infra.de` über eine strikt auf `CT101:3001/tcp` begrenzte Firewall-Ausnahme bei gleichzeitiger `403`-Sperre aller Admin-Pfade im Reverse Proxy.
+* **ADR-008 (Cloudflare Access als Zero-Trust Edge-Authentifizierung):** Sichert geschützte Web-Endpunkte (`gate.weber-infra.de`) bereits vor dem Tunnel-Eingang per Einmal-PIN-Authentifizierung ab.

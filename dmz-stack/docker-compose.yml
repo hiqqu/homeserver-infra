@@ -24,6 +24,8 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
+    environment:
+      - UPTIME_KUMA_HOST=${UPTIME_KUMA_HOST}
     tmpfs:
       - /tmp:rw,noexec,nosuid,size=16M
 

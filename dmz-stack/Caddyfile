@@ -8,13 +8,8 @@
     auto_https off
 }
 
-# Test / Ingress Entrypoint
-http://test.weber-infra.de, http://127.0.0.1:80 {
-    respond "Docker & Caddy Proxy-Stack laeuft erfolgreich auf der DMZ-VM!" 200 {
-        close
-    }
-
-    # Security Headers
+# Reusable Security Headers Snippet
+(security_headers) {
     header {
         Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
         X-Content-Type-Options "nosniff"
@@ -23,4 +18,45 @@ http://test.weber-infra.de, http://127.0.0.1:80 {
         Permissions-Policy "camera=(), microphone=(), geolocation=()"
         -Server
     }
+}
+
+# Test / Ingress Entrypoint (Uptime Kuma Healthcheck)
+http://test.weber-infra.de, http://127.0.0.1:80 {
+    import security_headers
+    respond "Docker & Caddy Proxy-Stack laeuft erfolgreich auf der DMZ-VM!" 200 {
+        close
+    }
+}
+
+# Oeffentliche Statusseite (Admin-Pfade auf L7 gesperrt)
+http://status.weber-infra.de {
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "SAMEORIGIN"
+        Referrer-Policy "strict-origin-when-cross-origin"
+        -Server
+    }
+
+    redir / /status/default 302
+
+    @admin_routes {
+        path /dashboard*
+        path /manage-status-page*
+        path /settings*
+        path /add*
+        path /edit*
+    }
+    respond @admin_routes "403 Forbidden: Admin-Bereich ist nur intern erreichbar." 403
+
+    reverse_proxy {$UPTIME_KUMA_HOST}:3001 {
+        header_up Host {host}
+        header_up X-Real-IP {remote_host}
+    }
+}
+
+# Zero-Trust Gate (abgesichert via Cloudflare Access)
+http://gate.weber-infra.de {
+    import security_headers
+    respond "Cloudflare Access Zero-Trust Check bestanden!" 200
 }

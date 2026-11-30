@@ -156,3 +156,23 @@ Kombination aus striktem Least-Privilege-Firewalling auf Hypervisor-Ebene und L7
   * Administration des Monitorings bleibt ausschließlich auf das private WireGuard-VPN beschränkt.
 * **Negativ / Trade-off:**
   * Minimale, explizit definierte Einzelport-Ausnahme in der DMZ-Firewallregelwerk-Datei.
+
+---
+
+## ADR-008: Cloudflare Access als Zero-Trust Edge-Authentifizierung
+
+* **Status:** Akzeptiert & Implementiert
+* **Datum:** November 2026
+
+### Kontext
+Interne oder noch in Entwicklung befindliche Web-Anwendungen sollen nicht ohne Authentifizierung über das öffentliche Internet aufrufbar sein, zugleich aber bei Bedarf ohne VPN-Client über den Browser erreichbar bleiben.
+
+### Entscheidung
+Einsatz von **Cloudflare Access** (Zero Trust) vor definierten Subdomains (validiert über `gate.weber-infra.de`) mit einer expliziten Whitelist-Policy auf autorisierte E-Mail-Adressen per Einmal-PIN (One-time PIN).
+
+### Konsequenzen
+* **Positiv:**
+  * Unauthentifizierte Anfragen erreichen den Homeserver und den Caddy-Proxy gar nicht erst (Edge-Filterung).
+  * Keine eigene Authentifizierungs-Datenbank oder Passwortverwaltung auf dem Homeserver in Phase 1 nötig.
+* **Negativ / Trade-off:**
+  * Für den öffentlichen Healthcheck (`test.weber-infra.de`) wird Cloudflare Access bewusst nicht aktiviert, damit Out-of-Band-Monitoring (`CT101`) weiterhin direkt die DMZ-VM prüfen kann.
