@@ -28,6 +28,12 @@ http://test.weber-infra.de, http://127.0.0.1:80 {
     }
 }
 
+# Portfolio Landing Page
+http://weber-infra.de, http://www.weber-infra.de, http://portfolio.weber-infra.de {
+    import security_headers
+    reverse_proxy portfolio_web:8080
+}
+
 # Oeffentliche Statusseite (Admin-Pfade auf L7 gesperrt)
 http://status.weber-infra.de {
     header {
